@@ -42,8 +42,10 @@ if ($kecamatan_filter > 0) {
 }
 
 if (!empty($q)) {
-    $whereClause .= " AND (p.judul LIKE ? OR p.nomor_tiket LIKE ? OR p.wilayah_terdampak LIKE ? OR p.penyebab LIKE ?)";
+    $whereClause .= " AND (p.judul LIKE ? OR p.nomor_tiket LIKE ? OR p.wilayah_terdampak LIKE ? OR p.penyebab LIKE ? OR k.nama_kecamatan LIKE ? OR k.cabang_pelayanan LIKE ?)";
     $searchTerm = "%{$q}%";
+    $params[] = $searchTerm;
+    $params[] = $searchTerm;
     $params[] = $searchTerm;
     $params[] = $searchTerm;
     $params[] = $searchTerm;
@@ -51,7 +53,7 @@ if (!empty($q)) {
 }
 
 // 4. Hitung Total Data (untuk Kalkulasi Halaman)
-$countSql = "SELECT COUNT(*) FROM pengumuman p" . $whereClause;
+$countSql = "SELECT COUNT(*) FROM pengumuman p JOIN kecamatan k ON p.kecamatan_id = k.id" . $whereClause;
 $countStmt = $pdo->prepare($countSql);
 $countStmt->execute($params);
 $totalRows = (int) $countStmt->fetchColumn();
@@ -108,7 +110,7 @@ function buildPaginationUrl($targetPage, $q, $status_filter, $kecamatan_filter) 
         <form method="GET" action="pengumuman.php" class="row g-2 align-items-center">
             <div class="col-12 col-md-4">
                 <input type="text" name="q" class="form-control form-control-sm"
-                    placeholder="Cari judul, tiket, jalan, atau penyebab..." value="<?= clean($q) ?>">
+                    placeholder="Cari judul, tiket, jalan, cabang, atau kecamatan..." value="<?= clean($q) ?>">
             </div>
 
             <div class="col-6 col-md-3">

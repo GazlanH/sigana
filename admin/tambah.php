@@ -73,16 +73,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Guard: pastikan $user tersedia
             $currentUser = currentUser();
             $createdBy = isset($currentUser['id']) ? (int)$currentUser['id'] : null;
+            $waktuSelesaiAktual = ($status === 'selesai') ? date('Y-m-d H:i:s') : null;
 
             $insert_sql = "
                 INSERT INTO pengumuman (
                     nomor_tiket, judul, kecamatan_id, wilayah_terdampak, 
                     penyebab, tindakan, dampak_aliran, status, 
-                    waktu_mulai, estimasi_selesai, kontak_posko, created_by
+                    waktu_mulai, estimasi_selesai, waktu_selesai_aktual, kontak_posko, created_by
                 ) VALUES (
                     ?, ?, ?, ?, 
                     ?, ?, ?, ?, 
-                    ?, ?, ?, ?
+                    ?, ?, ?, ?, ?
                 )
             ";
             $stmt_ins = $pdo->prepare($insert_sql);
@@ -97,6 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $status,
                 $waktu_mulai,
                 !empty($estimasi_selesai) ? $estimasi_selesai : null,
+                $waktuSelesaiAktual,
                 $kontak_posko,
                 $createdBy
             ]);

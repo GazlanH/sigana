@@ -93,9 +93,10 @@ $dbCharset  = 'utf8mb4';
 // 4. Inisialisasi Koneksi PDO & Auto-Setup Database/Tabel
 try {
     $pdoOptions = [
-        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES   => false,
+        PDO::ATTR_ERRMODE                => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE     => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES       => false,
+        PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
     ];
 
     // Coba koneksi langsung ke database target
@@ -121,18 +122,36 @@ try {
         if (file_exists($sqlFile)) {
             $sqlContent = file_get_contents($sqlFile);
             if (!empty($sqlContent)) {
-                $pdo->exec("SET FOREIGN_KEY_CHECKS = 0");
+                // Gunakan koneksi sementara dengan MULTI_STATEMENTS aktif khusus untuk migrasi awal,
+                // sementara koneksi utama ($pdo) tetap menonaktifkan multi-statement untuk keamanan.
+                $migrationOptions = $pdoOptions;
+                $migrationOptions[PDO::ATTR_EMULATE_PREPARES] = true;
+                $migrationOptions[PDO::MYSQL_ATTR_MULTI_STATEMENTS] = true;
+
+                $migrationDsn = "mysql:host={$dbHost};port={$dbPort};dbname={$dbDatabase};charset={$dbCharset}";
+                $migrationPdo = new PDO($migrationDsn, $dbUsername, $dbPassword, $migrationOptions);
+
+                $migrationPdo->exec("SET FOREIGN_KEY_CHECKS = 0");
 
                 // Pastikan tipe users.id sinkron jika tabel users sempat dibuat sebelumnya
-                $checkUsers = $pdo->query("SHOW TABLES LIKE 'users'");
+                $checkUsers = $migrationPdo->query("SHOW TABLES LIKE 'users'");
                 if ($checkUsers->rowCount() > 0) {
                     try {
-                        $pdo->exec("ALTER TABLE `users` MODIFY `id` BIGINT UNSIGNED AUTO_INCREMENT");
+                        $migrationPdo->exec("ALTER TABLE `users` MODIFY `id` BIGINT UNSIGNED AUTO_INCREMENT");
                     } catch (Exception $ex) {}
                 }
 
-                $pdo->exec($sqlContent);
-                $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
+                // Eksekusi batch query migrasi dan habiskan seluruh rowset agar tidak terjadi error unbuffered queries
+                $migrationStmt = $migrationPdo->query($sqlContent);
+                if ($migrationStmt !== false) {
+                    do {
+                        // Kosongkan seluruh result set dari setiap statement di database.sql
+                    } while ($migrationStmt->nextRowset());
+                    $migrationStmt->closeCursor();
+                }
+
+                $migrationPdo->exec("SET FOREIGN_KEY_CHECKS = 1");
+                $migrationPdo = null;
             }
         }
     }

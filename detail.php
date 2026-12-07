@@ -200,8 +200,18 @@ if ($currentIndex === false) $currentIndex = 1;
 
         <!-- Action / Sharing Buttons -->
         <div class="d-flex gap-2 flex-wrap pt-3 border-top justify-content-between align-items-center">
+            <?php
+            $basePath = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/detail.php')), '/');
+            $detailUrl = getSecureBaseUrl() . $basePath . '/detail.php?tiket=' . urlencode($detail['nomor_tiket']);
+            $waMessage = "📢 *INFORMASI GANGGUAN AIR BERSIH PERUMDA TIRTA INTAN GARUT*\n\n"
+                . "Tiket: #" . $detail['nomor_tiket'] . "\n"
+                . "Perihal: " . $detail['judul'] . "\n"
+                . "Wilayah: " . $detail['nama_kecamatan'] . " - " . $detail['wilayah_terdampak'] . "\n"
+                . "Status: " . ucfirst($detail['status']) . "\n\n"
+                . "Informasi lengkap: " . $detailUrl;
+            ?>
             <div>
-                <a href="https://wa.me/?text=<?= urlencode("📢 *INFORMASI GANGGUAN AIR BERSIH PERUMDA TIRTA INTAN GARUT*\n\nTiket: #" . $detail['nomor_tiket'] . "\nPerihal: " . $detail['judul'] . "\nWilayah: " . $detail['nama_kecamatan'] . " - " . $detail['wilayah_terdampak'] . "\nStatus: " . ucfirst($detail['status']) . "\n\nInformasi lengkap: " . getSecureBaseUrl() . "/sigana/detail.php?tiket=" . urlencode($detail['nomor_tiket'])) ?>"
+                <a href="https://wa.me/?text=<?= urlencode($waMessage) ?>"
                    target="_blank" class="btn btn-success fw-semibold d-inline-flex align-items-center gap-1">
                     <?= getIcon('whatsapp') ?> <span>Bagikan ke WhatsApp</span>
                 </a>

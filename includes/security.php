@@ -257,10 +257,35 @@ function resetLoginAttempts() {
 // ============================================================================
 
 /**
+ * Atur tampilan error PHP agar tidak membocorkan informasi sensitif (path direktori, variabel, stack trace).
+ * Secara default mematikan display_errors dan mencatat ke log internal server.
+ */
+function configureErrorDisplay($isDebug = false) {
+    ini_set('log_errors', '1');
+    if ($isDebug === true) {
+        ini_set('display_errors', '1');
+        ini_set('display_startup_errors', '1');
+    } else {
+        ini_set('display_errors', '0');
+        ini_set('display_startup_errors', '0');
+        error_reporting(E_ALL & ~E_DEPRECATED & ~E_STRICT);
+    }
+}
+
+/**
  * Kirim HTTP security headers standar.
  * Panggil di awal setiap response.
  */
 function sendSecurityHeaders() {
+    // Sembunyikan versi PHP dari header HTTP response
+    if (function_exists('header_remove')) {
+        header_remove('X-Powered-By');
+    }
+
+    // Terapkan kebijakan display_errors (default tertutup/off kecuali APP_DEBUG=true)
+    $isDebug = function_exists('env') ? (env('APP_DEBUG', false) === true) : false;
+    configureErrorDisplay($isDebug);
+
     // Cegah clickjacking
     header('X-Frame-Options: DENY');
 

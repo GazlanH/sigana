@@ -82,6 +82,16 @@ if (!function_exists('env')) {
 // Set default timezone aplikasi (WIB / Asia/Jakarta)
 date_default_timezone_set(env('APP_TIMEZONE', 'Asia/Jakarta'));
 
+// Terapkan pengaturan display_errors berdasarkan APP_DEBUG di .env (default: false / tertutup)
+$isDebugMode = (env('APP_DEBUG', false) === true);
+if (function_exists('configureErrorDisplay')) {
+    configureErrorDisplay($isDebugMode);
+} else {
+    ini_set('log_errors', '1');
+    ini_set('display_errors', $isDebugMode ? '1' : '0');
+    ini_set('display_startup_errors', $isDebugMode ? '1' : '0');
+}
+
 // 3. Konfigurasi Parameter Database
 $dbHost     = env('DB_HOST', '127.0.0.1');
 $dbPort     = env('DB_PORT', '3306');
@@ -157,7 +167,49 @@ try {
     }
 
 } catch (PDOException $e) {
-    // Tampilan troubleshooting yang ramah jika terjadi kegagalan database
+    // Catat detail error asli hanya ke log internal server
+    error_log('SIGANA Database Connection Error: ' . $e->getMessage());
+
+    if (!headers_sent()) {
+        http_response_code(503);
+        if (function_exists('header_remove')) {
+            header_remove('X-Powered-By');
+        }
+    }
+
+    if (env('APP_DEBUG', false) !== true) {
+        // Mode Produksi: Jangan bocorkan host, port, nama database, username, atau pesan error PDO ke publik
+        die("
+        <!DOCTYPE html>
+        <html lang='id'>
+        <head>
+            <meta charset='UTF-8'>
+            <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+            <title>Layanan Sedang Dalam Pemeliharaan - SIGANA</title>
+            <link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css'>
+        </head>
+        <body class='bg-light d-flex align-items-center min-vh-100 p-3'>
+            <div class='container' style='max-width: 520px;'>
+                <div class='card shadow-sm border-0'>
+                    <div class='card-body p-4 p-md-5 text-center'>
+                        <h5 class='fw-bold text-dark mb-2'>Layanan Sedang Tidak Tersedia</h5>
+                        <p class='text-muted small mb-4'>Sistem Informasi Gangguan Aliran Air (<strong>SIGANA</strong>) sedang mengalami gangguan koneksi sementara atau pemeliharaan server. Silakan coba beberapa saat lagi.</p>
+                        <button onclick='window.location.reload()' class='btn btn-primary fw-semibold px-4'>Muat Ulang Halaman</button>
+                    </div>
+                </div>
+            </div>
+        </body>
+        </html>
+        ");
+    }
+
+    $safeHost = htmlspecialchars((string)$dbHost, ENT_QUOTES, 'UTF-8');
+    $safePort = htmlspecialchars((string)$dbPort, ENT_QUOTES, 'UTF-8');
+    $safeDb   = htmlspecialchars((string)$dbDatabase, ENT_QUOTES, 'UTF-8');
+    $safeUser = htmlspecialchars((string)$dbUsername, ENT_QUOTES, 'UTF-8');
+    $safeErr  = htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
+
+    // Mode Debug Lokal: Tampilkan troubleshooting ramah untuk pengembang
     die("
     <!DOCTYPE html>
     <html lang='id'>
@@ -176,13 +228,13 @@ try {
                 <div class='card-body p-4'>
                     <p class='mb-2'>Sistem <strong>SIGANA</strong> tidak dapat terhubung ke server MySQL dengan konfigurasi berikut:</p>
                     <table class='table table-sm table-bordered mb-3'>
-                        <tr><th style='width: 35%;'>Host:Port</th><td><code>{$dbHost}:{$dbPort}</code></td></tr>
-                        <tr><th>Database</th><td><code>{$dbDatabase}</code></td></tr>
-                        <tr><th>Username</th><td><code>{$dbUsername}</code></td></tr>
+                        <tr><th style='width: 35%;'>Host:Port</th><td><code>{$safeHost}:{$safePort}</code></td></tr>
+                        <tr><th>Database</th><td><code>{$safeDb}</code></td></tr>
+                        <tr><th>Username</th><td><code>{$safeUser}</code></td></tr>
                     </table>
                     <div class='alert alert-secondary py-2 px-3 small mb-3'>
                         <strong>Pesan Error:</strong><br>
-                        <code>" . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . "</code>
+                        <code>{$safeErr}</code>
                     </div>
                     <div class='card bg-light p-3 border mb-3'>
                         <h6 class='fw-bold mb-2'>Langkah Solusi Cepat:</h6>

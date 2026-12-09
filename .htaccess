@@ -3,11 +3,12 @@
 # PERUMDA AIR MINUM TIRTA INTAN KABUPATEN GARUT
 # ============================================================================
 
-# 1. Matikan Directory Browsing (Mencegah pengintipan struktur folder)
+# 1. Matikan Directory Browsing & Sembunyikan Signature Server
 Options -Indexes
+ServerSignature Off
 
-# 2. Proteksi File Konfigurasi & Berkas Sensitif
-<FilesMatch "^(\.env|\.env\.example|\.gitattributes|\.gitignore|database\.sql)">
+# 2. Proteksi File Konfigurasi, Dotfiles (.env*, .git*), Log, & Dokumen Internal
+<FilesMatch "(^\.|\.(log|sql|bak|old|ini|md)$)">
     <IfModule authz_core_module>
         Require all denied
     </IfModule>
@@ -17,8 +18,9 @@ Options -Indexes
     </IfModule>
 </FilesMatch>
 
-# 3. Blokir Akses Langsung HTTP ke Berkas/Folder Internal (config & includes)
+# 3. Blokir Akses Langsung HTTP ke Folder Internal (config, includes, .git, dan hidden dirs)
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(config|includes)/ - [F,L]
+    RewriteRule ^(config|includes|\.git)(/|$) - [F,L]
+    RewriteRule (^|/)\.(?!well-known/) - [F,L]
 </IfModule>

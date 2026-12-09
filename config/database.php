@@ -10,14 +10,24 @@
  */
 
 // 1. Parser .env Mandiri (Zero Dependency / Tanpa Composer)
-function loadEnvVariables($filePath = null) {
+// Disimpan secara privat di memori internal fungsi agar rahasia (password/API key)
+// tidak tersebar ke variabel global $_ENV, $_SERVER, maupun putenv().
+function loadEnvVariables($filePath = null, $readKey = null, $default = null) {
+    static $envCache = [];
+    static $loadedFiles = [];
+
+    if ($readKey !== null) {
+        return array_key_exists($readKey, $envCache) ? $envCache[$readKey] : $default;
+    }
+
     if ($filePath === null) {
         $filePath = dirname(__DIR__) . '/.env';
     }
 
-    if (!file_exists($filePath) || !is_readable($filePath)) {
+    if (isset($loadedFiles[$filePath]) || !file_exists($filePath) || !is_readable($filePath)) {
         return;
     }
+    $loadedFiles[$filePath] = true;
 
     $lines = file($filePath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     foreach ($lines as $line) {
@@ -38,14 +48,9 @@ function loadEnvVariables($filePath = null) {
                 $val = substr($val, 1, -1);
             }
 
-            // Simpan ke $_ENV dan $_SERVER jika belum diset dari server environment
-            if (!isset($_ENV[$key])) {
-                $_ENV[$key] = $val;
+            if ($key !== '' && !array_key_exists($key, $envCache)) {
+                $envCache[$key] = $val;
             }
-            if (!isset($_SERVER[$key])) {
-                $_SERVER[$key] = $val;
-            }
-            putenv("{$key}={$val}");
         }
     }
 }
@@ -57,6 +62,9 @@ loadEnvVariables();
 if (!function_exists('env')) {
     function env($key, $default = null) {
         $val = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
+        if ($val === false || $val === null || $val === '') {
+            $val = loadEnvVariables(null, $key, null);
+        }
         if ($val === false || $val === null || $val === '') {
             return $default;
         }

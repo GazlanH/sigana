@@ -9,7 +9,7 @@
  */
 
 require_once __DIR__ . '/../includes/functions.php';
-requireAuth();
+requireAdmin();
 
 $currentUser = currentUser();
 $errors = [];

@@ -204,6 +204,19 @@ function requireAuth() {
     }
 }
 
+function isAdmin() {
+    return isLoggedIn() && strtolower((string)($_SESSION['role'] ?? '')) === 'admin';
+}
+
+function requireAdmin($redirectUrl = 'index.php') {
+    requireAuth();
+    if (!isAdmin()) {
+        setFlash('error', 'Akses ditolak. Halaman ini hanya dapat diakses oleh Administrator.');
+        header('Location: ' . $redirectUrl);
+        exit;
+    }
+}
+
 function currentUser() {
     if (isLoggedIn()) {
         return [
@@ -211,7 +224,7 @@ function currentUser() {
             'username' => $_SESSION['username'] ?? 'admin',
             'nama_lengkap' => $_SESSION['nama_lengkap'] ?? 'Petugas Tirta Intan',
             'jabatan' => $_SESSION['jabatan'] ?? 'Staff Humas & Teknis',
-            'role' => $_SESSION['role'] ?? 'admin'
+            'role' => $_SESSION['role'] ?? 'petugas'
         ];
     }
     return null;

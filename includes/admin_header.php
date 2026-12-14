@@ -65,9 +65,11 @@ $flash = getFlash();
                 <a href="kecamatan.php" class="admin-nav-link <?= $currentPage === 'kecamatan.php' ? 'active' : '' ?>">
                     <?= getIcon('pin') ?> <span>Wilayah</span>
                 </a>
-                <a href="users.php" class="admin-nav-link <?= $currentPage === 'users.php' ? 'active' : '' ?>">
-                    <?= getIcon('user') ?> <span>Petugas</span>
-                </a>
+                <?php if (isAdmin()): ?>
+                    <a href="users.php" class="admin-nav-link <?= $currentPage === 'users.php' ? 'active' : '' ?>">
+                        <?= getIcon('user') ?> <span>Petugas</span>
+                    </a>
+                <?php endif; ?>
                 <a href="profil.php" class="admin-nav-link <?= $currentPage === 'profil.php' ? 'active' : '' ?>">
                     <?= getIcon('key') ?> <span>Profil</span>
                 </a>
@@ -82,9 +84,12 @@ $flash = getFlash();
                 <a href="../index.php" target="_blank" class="btn btn-outline-secondary btn-sm d-none d-sm-inline-flex align-items-center gap-1">
                     <?= getIcon('external') ?> <span>Lihat Web</span>
                 </a>
-                <a href="logout.php" class="btn btn-outline-danger btn-sm d-none d-sm-inline-flex align-items-center gap-1" onclick="return confirm('Yakin ingin keluar?')">
-                    Keluar
-                </a>
+                <form action="logout.php" method="POST" class="d-none d-sm-inline-flex m-0" onsubmit="return confirm('Yakin ingin keluar?')">
+                    <?= csrfField() ?>
+                    <button type="submit" class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1">
+                        Keluar
+                    </button>
+                </form>
 
                 <!-- Mobile Drawer Toggle -->
                 <button class="btn btn-light border d-lg-none p-2" type="button" data-bs-toggle="offcanvas" data-bs-target="#adminMobileDrawer" aria-label="Buka Menu">
@@ -125,15 +130,20 @@ $flash = getFlash();
             <a href="kecamatan.php" class="admin-drawer-link <?= $currentPage === 'kecamatan.php' ? 'active' : '' ?>">
                 <?= getIcon('pin') ?> <span>Wilayah Kecamatan</span>
             </a>
-            <a href="users.php" class="admin-drawer-link <?= $currentPage === 'users.php' ? 'active' : '' ?>">
-                <?= getIcon('user') ?> <span>Kelola Petugas</span>
-            </a>
+            <?php if (isAdmin()): ?>
+                <a href="users.php" class="admin-drawer-link <?= $currentPage === 'users.php' ? 'active' : '' ?>">
+                    <?= getIcon('user') ?> <span>Kelola Petugas</span>
+                </a>
+            <?php endif; ?>
             <a href="profil.php" class="admin-drawer-link <?= $currentPage === 'profil.php' ? 'active' : '' ?>">
                 <?= getIcon('key') ?> <span>Akun Profil Saya</span>
             </a>
         </div>
         <div class="border-top pt-3">
-            <a href="logout.php" class="btn btn-outline-danger w-100 btn-sm">Keluar</a>
+            <form action="logout.php" method="POST" class="m-0" onsubmit="return confirm('Yakin ingin keluar?')">
+                <?= csrfField() ?>
+                <button type="submit" class="btn btn-outline-danger w-100 btn-sm">Keluar</button>
+            </form>
         </div>
     </div>
 </div>

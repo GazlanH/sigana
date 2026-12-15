@@ -190,50 +190,225 @@ function csrfGuard($redirectUrl = null) {
 }
 
 // ============================================================================
-// 3. BRUTE-FORCE RATE LIMITING
+// 3. BRUTE-FORCE RATE LIMITING & PASSWORD POLICY
 // ============================================================================
 
 /**
- * Cek apakah login attempt masih diperbolehkan.
- * Menggunakan session-based counter (cukup untuk single-server setup).
+ * Validasi kekuatan kata sandi di sisi server.
+ * Mengembalikan pesan error string jika tidak valid, atau null jika memenuhi syarat.
  *
- * @param int $maxAttempts Maksimal percobaan gagal
- * @param int $lockoutSeconds Durasi lockout dalam detik
- * @return array ['allowed' => bool, 'remaining' => int, 'lockout_until' => int|null]
+ * @param string $password
+ * @param int $minLength
+ * @return string|null
  */
-function checkLoginRateLimit($maxAttempts = 5, $lockoutSeconds = 300) {
-    $now = time();
+function validatePasswordStrength($password, $minLength = 12) {
+    $password = (string) $password;
+    if (strlen($password) < $minLength) {
+        return "Kata sandi wajib minimal {$minLength} karakter.";
+    }
+    if (!preg_match('/[a-zA-Z]/', $password) || !preg_match('/[0-9]/', $password)) {
+        return 'Kata sandi wajib mengandung kombinasi huruf dan angka.';
+    }
+    return null;
+}
 
-    // Bersihkan lockout yang sudah expired
+/**
+ * Pastikan tabel login_attempts tersedia di database (kompatibel dengan instalasi lama).
+ */
+function ensureLoginAttemptsTable(PDO $pdo) {
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `login_attempts` (
+                `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `ip_address` VARCHAR(45) NOT NULL,
+                `username` VARCHAR(50) NOT NULL DEFAULT '',
+                `attempts` INT UNSIGNED NOT NULL DEFAULT 0,
+                `locked_until` DATETIME NULL,
+                `last_attempt_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY `uniq_ip_user` (`ip_address`, `username`),
+                INDEX `idx_ip_last` (`ip_address`, `last_attempt_at`),
+                INDEX `idx_locked_until` (`locked_until`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    } catch (PDOException $e) {
+        error_log('SIGANA ensureLoginAttemptsTable error: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Cek apakah login attempt masih diperbolehkan.
+ * Menggunakan penyimpanan database per kombinasi (IP + username) serta batas IP global
+ * agar tidak dapat di-bypass dengan menghapus cookie dan tidak mengunci pemilik akun asli.
+ *
+ * @param int $maxAttempts Maksimal percobaan gagal per IP+username
+ * @param int $lockoutSeconds Durasi lockout dalam detik
+ * @param string $username Username yang dicoba
+ * @param PDO|null $pdo Koneksi PDO aktif
+ * @return array ['allowed' => bool, 'remaining' => int, 'lockout_remaining' => int]
+ */
+function checkLoginRateLimit($maxAttempts = 5, $lockoutSeconds = 300, $username = '', $pdo = null) {
+    if ($pdo === null && isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
+        $pdo = $GLOBALS['pdo'];
+    }
+
+    if ($pdo instanceof PDO) {
+        try {
+            ensureLoginAttemptsTable($pdo);
+            $ip = getClientIpAddress();
+            $userKey = strtolower(trim((string) $username));
+            $ipMaxAttempts = max(15, $maxAttempts * 3);
+
+            // Bersihkan catatan lama (> 24 jam) agar tabel tetap ringan
+            $pdo->exec("DELETE FROM login_attempts WHERE last_attempt_at < DATE_SUB(NOW(), INTERVAL 1 DAY)");
+
+            // 1. Cek batas per kombinasi IP + username
+            $stmt = $pdo->prepare("
+                SELECT attempts,
+                       TIMESTAMPDIFF(SECOND, NOW(), locked_until) AS lock_rem,
+                       TIMESTAMPDIFF(SECOND, last_attempt_at, NOW()) AS age
+                FROM login_attempts
+                WHERE ip_address = ? AND username = ?
+                LIMIT 1
+            ");
+            $stmt->execute([$ip, $userKey]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            $attempts = 0;
+            if ($row) {
+                $lockRem = $row['lock_rem'] !== null ? (int) $row['lock_rem'] : null;
+                $age = (int) ($row['age'] ?? 0);
+
+                if ($lockRem !== null && $lockRem > 0) {
+                    return [
+                        'allowed' => false,
+                        'remaining' => 0,
+                        'lockout_remaining' => $lockRem
+                    ];
+                }
+
+                // Reset jika lockout sudah kedaluwarsa atau jendela waktu percobaan sudah lewat
+                if (($lockRem !== null && $lockRem <= 0) || $age > $lockoutSeconds) {
+                    $resetStmt = $pdo->prepare("UPDATE login_attempts SET attempts = 0, locked_until = NULL WHERE ip_address = ? AND username = ?");
+                    $resetStmt->execute([$ip, $userKey]);
+                } else {
+                    $attempts = (int) $row['attempts'];
+                }
+            }
+
+            // 2. Cek batas agregat per IP (mencegah password spraying ke banyak akun)
+            $ipStmt = $pdo->prepare("
+                SELECT COALESCE(SUM(attempts), 0) AS ip_attempts,
+                       MIN(TIMESTAMPDIFF(SECOND, last_attempt_at, NOW())) AS latest_age
+                FROM login_attempts
+                WHERE ip_address = ? AND last_attempt_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)
+            ");
+            $ipStmt->execute([$ip, (int) $lockoutSeconds]);
+            $ipRow = $ipStmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($ipRow && (int) $ipRow['ip_attempts'] >= $ipMaxAttempts) {
+                $remSec = max(1, (int) $lockoutSeconds - (int) ($ipRow['latest_age'] ?? 0));
+                return [
+                    'allowed' => false,
+                    'remaining' => 0,
+                    'lockout_remaining' => $remSec
+                ];
+            }
+
+            return [
+                'allowed' => ($attempts < $maxAttempts),
+                'remaining' => max(0, $maxAttempts - $attempts),
+                'lockout_remaining' => 0
+            ];
+        } catch (PDOException $e) {
+            error_log('SIGANA checkLoginRateLimit DB error: ' . $e->getMessage());
+        }
+    }
+
+    // Fallback ke session jika koneksi database tidak tersedia
+    $now = time();
     if (isset($_SESSION['_login_lockout_until']) && $now >= $_SESSION['_login_lockout_until']) {
         unset($_SESSION['_login_lockout_until']);
         $_SESSION['_login_attempts'] = 0;
     }
-
-    // Cek apakah sedang dalam lockout
     if (isset($_SESSION['_login_lockout_until']) && $now < $_SESSION['_login_lockout_until']) {
-        $remainingLockout = $_SESSION['_login_lockout_until'] - $now;
         return [
             'allowed' => false,
             'remaining' => 0,
-            'lockout_remaining' => $remainingLockout
+            'lockout_remaining' => $_SESSION['_login_lockout_until'] - $now
         ];
     }
 
-    $attempts = (int)($_SESSION['_login_attempts'] ?? 0);
-    $remaining = max(0, $maxAttempts - $attempts);
-
+    $attempts = (int) ($_SESSION['_login_attempts'] ?? 0);
     return [
         'allowed' => ($attempts < $maxAttempts),
-        'remaining' => $remaining,
+        'remaining' => max(0, $maxAttempts - $attempts),
         'lockout_remaining' => 0
     ];
 }
 
 /**
- * Catat percobaan login gagal.
+ * Catat percobaan login gagal ke database (per IP + username).
  */
-function recordFailedLogin($maxAttempts = 5, $lockoutSeconds = 300) {
+function recordFailedLogin($maxAttempts = 5, $lockoutSeconds = 300, $username = '', $pdo = null) {
+    if ($pdo === null && isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
+        $pdo = $GLOBALS['pdo'];
+    }
+
+    if ($pdo instanceof PDO) {
+        try {
+            ensureLoginAttemptsTable($pdo);
+            $ip = getClientIpAddress();
+            $userKey = strtolower(trim((string) $username));
+            $lockInterval = (int) $lockoutSeconds;
+            $maxAtt = (int) $maxAttempts;
+
+            $stmt = $pdo->prepare("
+                INSERT INTO login_attempts (ip_address, username, attempts, locked_until, last_attempt_at)
+                VALUES (?, ?, 1, IF(1 >= ?, DATE_ADD(NOW(), INTERVAL ? SECOND), NULL), NOW())
+                ON DUPLICATE KEY UPDATE
+                    attempts = IF(
+                        (locked_until IS NOT NULL AND locked_until <= NOW())
+                        OR TIMESTAMPDIFF(SECOND, last_attempt_at, NOW()) > ?,
+                        1,
+                        attempts + 1
+                    ),
+                    locked_until = IF(
+                        (
+                            IF(
+                                (locked_until IS NOT NULL AND locked_until <= NOW())
+                                OR TIMESTAMPDIFF(SECOND, last_attempt_at, NOW()) > ?,
+                                1,
+                                attempts + 1
+                            )
+                        ) >= ?,
+                        DATE_ADD(NOW(), INTERVAL ? SECOND),
+                        NULL
+                    ),
+                    last_attempt_at = NOW()
+            ");
+            $stmt->execute([
+                $ip,
+                $userKey,
+                $maxAtt,
+                $lockInterval,
+                $lockInterval,
+                $lockInterval,
+                $maxAtt,
+                $lockInterval
+            ]);
+            return;
+        } catch (PDOException $e) {
+            error_log('SIGANA recordFailedLogin DB error: ' . $e->getMessage());
+        }
+    }
+
+    // Fallback session
     if (!isset($_SESSION['_login_attempts'])) {
         $_SESSION['_login_attempts'] = 0;
     }
@@ -247,7 +422,22 @@ function recordFailedLogin($maxAttempts = 5, $lockoutSeconds = 300) {
 /**
  * Reset login attempt counter (setelah login berhasil).
  */
-function resetLoginAttempts() {
+function resetLoginAttempts($username = '', $pdo = null) {
+    if ($pdo === null && isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
+        $pdo = $GLOBALS['pdo'];
+    }
+
+    if ($pdo instanceof PDO) {
+        try {
+            $ip = getClientIpAddress();
+            $userKey = strtolower(trim((string) $username));
+            $stmt = $pdo->prepare("DELETE FROM login_attempts WHERE ip_address = ? AND username = ?");
+            $stmt->execute([$ip, $userKey]);
+        } catch (PDOException $e) {
+            error_log('SIGANA resetLoginAttempts DB error: ' . $e->getMessage());
+        }
+    }
+
     unset($_SESSION['_login_attempts']);
     unset($_SESSION['_login_lockout_until']);
 }

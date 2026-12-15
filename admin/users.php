@@ -54,8 +54,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id_reset = (int) ($_POST['id'] ?? 0);
             $new_pass = $_POST['new_password'] ?? '';
 
-            if (empty($new_pass) || strlen($new_pass) < 8) {
-                $errors[] = 'Password baru minimal 8 karakter.';
+            $passError = validatePasswordStrength($new_pass, 12);
+            if ($passError !== null) {
+                $errors[] = $passError;
             } else {
                 try {
                     $hash = password_hash($new_pass, PASSWORD_DEFAULT);
@@ -86,8 +87,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($action === 'tambah') {
-                if (empty($password) || strlen($password) < 8) {
-                    $errors[] = 'Kata sandi awal wajib diisi minimal 8 karakter.';
+                $passError = validatePasswordStrength($password, 12);
+                if ($passError !== null) {
+                    $errors[] = $passError;
                 }
 
                 // Cek username unik
@@ -217,7 +219,7 @@ require_once __DIR__ . '/../includes/admin_header.php';
                     <?php if (!$edit_data): ?>
                         <div class="mb-3">
                             <label class="form-label" for="password">Kata Sandi Awal <span class="req">*</span></label>
-                            <input type="password" id="password" name="password" class="form-control" placeholder="Minimal 8 karakter" required minlength="8">
+                            <input type="password" id="password" name="password" class="form-control" placeholder="Minimal 12 karakter (huruf & angka)" required minlength="12">
                         </div>
                     <?php endif; ?>
 
@@ -313,7 +315,7 @@ require_once __DIR__ . '/../includes/admin_header.php';
                                                             <input type="hidden" name="action" value="reset_password">
                                                             <input type="hidden" name="id" value="<?= $u['id'] ?>">
                                                             <p class="small text-muted mb-2">Masukkan kata sandi baru untuk <strong><?= clean($u['nama_lengkap']) ?></strong>:</p>
-                                                            <input type="password" name="new_password" class="form-control form-control-sm" placeholder="Minimal 8 karakter" required minlength="8">
+                                                            <input type="password" name="new_password" class="form-control form-control-sm" placeholder="Minimal 12 karakter (huruf & angka)" required minlength="12">
                                                         </div>
                                                         <div class="modal-footer py-2">
                                                             <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>

@@ -32,16 +32,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrfValidate()) {
         $error = 'Sesi keamanan tidak valid atau telah kedaluwarsa. Silakan muat ulang halaman.';
     } else {
-        // 2. Cek rate limiting
-        $rateLimitInfo = checkLoginRateLimit(5, 300);
+        $username = trim($_POST['username'] ?? '');
+        $password = $_POST['password'] ?? ''; // Jangan trim password — preserve spaces
+
+        // 2. Cek rate limiting berbasis database
+        $rateLimitInfo = checkLoginRateLimit(5, 300, $username, $pdo);
 
         if (!$rateLimitInfo['allowed']) {
             $lockoutMin = ceil($rateLimitInfo['lockout_remaining'] / 60);
-            $error = "Terlalu banyak percobaan login gagal. Akun terkunci sementara selama {$lockoutMin} menit. Silakan coba lagi nanti.";
+            $error = "Terlalu banyak percobaan login gagal. Silakan tunggu {$lockoutMin} menit sebelum mencoba kembali.";
         } else {
-            $username = trim($_POST['username'] ?? '');
-            $password = $_POST['password'] ?? ''; // Jangan trim password — preserve spaces
-
             if (empty($username) || empty($password)) {
                 $error = 'Username dan password wajib diisi!';
             } else {
@@ -81,14 +81,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     bindSessionFingerprint();
 
                     // Reset rate limiter
-                    resetLoginAttempts();
+                    resetLoginAttempts($username, $pdo);
 
                     setFlash('success', 'Selamat datang kembali, ' . clean($user['nama_lengkap']) . '!');
                     header('Location: index.php');
                     exit;
                 } else {
                     // Login gagal — catat attempt
-                    recordFailedLogin(5, 300);
+                    recordFailedLogin(5, 300, $username, $pdo);
 
                     // Pesan generik — jangan bocorkan apakah username ada atau tidak
                     $error = 'Username atau password yang Anda masukkan tidak sesuai!';

@@ -62,6 +62,21 @@ CREATE TABLE IF NOT EXISTS `pengumuman` (
   CONSTRAINT `fk_pengumuman_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ----------------------------------------------------------
+-- 4. TABEL LOGIN_ATTEMPTS (Rate Limiting Login Berbasis DB)
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `login_attempts` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `ip_address` VARCHAR(45) NOT NULL,
+  `username` VARCHAR(50) NOT NULL DEFAULT '',
+  `attempts` INT UNSIGNED NOT NULL DEFAULT 0,
+  `locked_until` DATETIME NULL,
+  `last_attempt_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uniq_ip_user` (`ip_address`, `username`),
+  INDEX `idx_ip_last` (`ip_address`, `last_attempt_at`),
+  INDEX `idx_locked_until` (`locked_until`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ==========================================================
 -- DATA AWAL & SEEDER
 -- ==========================================================

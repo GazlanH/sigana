@@ -88,8 +88,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $pass_konfirmasi = $_POST['pass_konfirmasi'] ?? '';
 
     if (empty($pass_lama)) $errors_password[] = 'Password saat ini wajib diisi.';
-    if (empty($pass_baru)) $errors_password[] = 'Password baru wajib diisi.';
-    if (strlen($pass_baru) < 8) $errors_password[] = 'Password baru minimal 8 karakter.';
+    if (empty($pass_baru)) {
+        $errors_password[] = 'Password baru wajib diisi.';
+    } else {
+        $passError = validatePasswordStrength($pass_baru, 12);
+        if ($passError !== null) {
+            $errors_password[] = $passError;
+        }
+    }
     if ($pass_baru !== $pass_konfirmasi) $errors_password[] = 'Konfirmasi password baru tidak cocok.';
 
     // Cek password lama — HANYA via bcrypt verify
@@ -206,7 +212,7 @@ require_once __DIR__ . '/../includes/admin_header.php';
 
                     <div class="mb-3">
                         <label class="form-label" for="pass_baru">Kata Sandi Baru <span class="req">*</span></label>
-                        <input type="password" id="pass_baru" name="pass_baru" class="form-control" placeholder="Minimal 8 karakter" required minlength="8">
+                        <input type="password" id="pass_baru" name="pass_baru" class="form-control" placeholder="Minimal 12 karakter (huruf & angka)" required minlength="12">
                     </div>
 
                     <div class="mb-3">

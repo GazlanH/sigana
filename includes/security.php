@@ -21,14 +21,15 @@
  * Inisialisasi session dengan konfigurasi keamanan optimal.
  * Harus dipanggil SEBELUM session_start() manapun.
  */
-function initSecureSession() {
+function initSecureSession()
+{
     if (session_status() === PHP_SESSION_ACTIVE) {
         return; // Session sudah berjalan
     }
 
     // Konfigurasi cookie session yang aman
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (!empty($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+        || (!empty($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443);
 
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
@@ -57,7 +58,8 @@ function initSecureSession() {
  * Cek apakah session admin sudah expired (timeout 2 jam inaktif).
  * Return true jika session masih valid.
  */
-function checkSessionTimeout($maxIdleMinutes = 120) {
+function checkSessionTimeout($maxIdleMinutes = 120)
+{
     if (isset($_SESSION['_last_activity'])) {
         $idleSeconds = time() - $_SESSION['_last_activity'];
         if ($idleSeconds > ($maxIdleMinutes * 60)) {
@@ -70,32 +72,43 @@ function checkSessionTimeout($maxIdleMinutes = 120) {
 }
 
 /**
- * Ikat sesi login dengan User-Agent browser & IP Address (Anti Session Hijacking).
+ * Simpan sidik jari sesi (hash User-Agent & IP Address) sebagai sinyal pemantauan.
  * Dipanggil saat verifikasi login admin berhasil.
  */
-function bindSessionFingerprint() {
+function bindSessionFingerprint()
+{
     $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
     $ipAddress = getClientIpAddress();
-    $_SESSION['_auth_fingerprint'] = hash('sha256', $userAgent . '_' . $ipAddress);
+    $_SESSION['_auth_ua_hash'] = hash('sha256', $userAgent);
+    $_SESSION['_auth_ip'] = $ipAddress;
+    unset($_SESSION['_auth_fingerprint']);
 }
 
 /**
- * Validasi apakah sidik jari peramban & jaringan masih cocok dengan saat login.
- * Mencegah pencurian cookie sesi dari peramban/jaringan lain.
- * Return true jika sesi aman dan valid.
+ * Pantau perubahan sidik jari sesi (IP / User-Agent) sebagai sinyal peringatan (warning signal).
+ * Perubahan IP (misal pindah Wi-Fi/jaringan seluler) TIDAK memutus sesi; keamanan sesi
+ * bertumpu pada cookie sesi aman (HttpOnly/SameSite=Strict), regenerasi ID sesi, dan timeout inaktif.
+ * Return true agar sesi tetap aktif.
  */
-function validateSessionFingerprint() {
-    if (!isset($_SESSION['_auth_fingerprint'])) {
-        return true; // Belum/tidak dalam status login dengan fingerprint
+function validateSessionFingerprint()
+{
+    $username = $_SESSION['username'] ?? 'unknown';
+
+    if (isset($_SESSION['_auth_ip'])) {
+        $currentIp = getClientIpAddress();
+        if ($_SESSION['_auth_ip'] !== $currentIp) {
+            error_log("SIGANA Security Warning: Perubahan IP pada sesi aktif user '{$username}' ({$_SESSION['_auth_ip']} -> {$currentIp}).");
+            $_SESSION['_auth_ip'] = $currentIp;
+        }
     }
 
-    $currentUserAgent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
-    $currentIp = getClientIpAddress();
-    $currentFingerprint = hash('sha256', $currentUserAgent . '_' . $currentIp);
-
-    if (!hash_equals($_SESSION['_auth_fingerprint'], $currentFingerprint)) {
-        destroyAuthSession();
-        return false;
+    if (isset($_SESSION['_auth_ua_hash'])) {
+        $currentUserAgent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
+        $currentUaHash = hash('sha256', $currentUserAgent);
+        if (!hash_equals($_SESSION['_auth_ua_hash'], $currentUaHash)) {
+            error_log("SIGANA Security Warning: Perubahan User-Agent terdeteksi pada sesi aktif user '{$username}'.");
+            $_SESSION['_auth_ua_hash'] = $currentUaHash;
+        }
     }
 
     return true;
@@ -104,7 +117,8 @@ function validateSessionFingerprint() {
 /**
  * Hancurkan sesi login secara tuntas dan hapus cookie sesi.
  */
-function destroyAuthSession() {
+function destroyAuthSession()
+{
     $_SESSION = [];
     if (ini_get("session.use_cookies")) {
         $params = session_get_cookie_params();
@@ -124,7 +138,8 @@ function destroyAuthSession() {
 /**
  * Dapatkan alamat IP klien yang bersih & aman.
  */
-function getClientIpAddress() {
+function getClientIpAddress()
+{
     $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
     // Sanitasi IP address sederhana
     if (filter_var($ip, FILTER_VALIDATE_IP)) {
@@ -141,7 +156,8 @@ function getClientIpAddress() {
  * Generate atau ambil CSRF token aktif.
  * Token disimpan di session dan berlaku per-session.
  */
-function csrfToken() {
+function csrfToken()
+{
     if (empty($_SESSION['_csrf_token'])) {
         $_SESSION['_csrf_token'] = bin2hex(random_bytes(32));
     }
@@ -151,7 +167,8 @@ function csrfToken() {
 /**
  * Render hidden input field untuk CSRF token di form HTML.
  */
-function csrfField() {
+function csrfField()
+{
     return '<input type="hidden" name="_csrf_token" value="' . csrfToken() . '">';
 }
 
@@ -159,7 +176,8 @@ function csrfField() {
  * Validasi CSRF token dari POST request.
  * Return true jika token valid.
  */
-function csrfValidate() {
+function csrfValidate()
+{
     $submittedToken = $_POST['_csrf_token'] ?? '';
     $sessionToken = $_SESSION['_csrf_token'] ?? '';
 
@@ -173,7 +191,8 @@ function csrfValidate() {
 /**
  * Enforce CSRF validation. Jika gagal, redirect dengan pesan error.
  */
-function csrfGuard($redirectUrl = null) {
+function csrfGuard($redirectUrl = null)
+{
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!csrfValidate()) {
             if (function_exists('setFlash')) {
@@ -201,7 +220,8 @@ function csrfGuard($redirectUrl = null) {
  * @param int $minLength
  * @return string|null
  */
-function validatePasswordStrength($password, $minLength = 12) {
+function validatePasswordStrength($password, $minLength = 12)
+{
     $password = (string) $password;
     if (strlen($password) < $minLength) {
         return "Kata sandi wajib minimal {$minLength} karakter.";
@@ -215,7 +235,8 @@ function validatePasswordStrength($password, $minLength = 12) {
 /**
  * Pastikan tabel login_attempts tersedia di database (kompatibel dengan instalasi lama).
  */
-function ensureLoginAttemptsTable(PDO $pdo) {
+function ensureLoginAttemptsTable(PDO $pdo)
+{
     static $checked = false;
     if ($checked) {
         return;
@@ -252,7 +273,8 @@ function ensureLoginAttemptsTable(PDO $pdo) {
  * @param PDO|null $pdo Koneksi PDO aktif
  * @return array ['allowed' => bool, 'remaining' => int, 'lockout_remaining' => int]
  */
-function checkLoginRateLimit($maxAttempts = 5, $lockoutSeconds = 300, $username = '', $pdo = null) {
+function checkLoginRateLimit($maxAttempts = 5, $lockoutSeconds = 300, $username = '', $pdo = null)
+{
     if ($pdo === null && isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
         $pdo = $GLOBALS['pdo'];
     }
@@ -355,7 +377,8 @@ function checkLoginRateLimit($maxAttempts = 5, $lockoutSeconds = 300, $username 
 /**
  * Catat percobaan login gagal ke database (per IP + username).
  */
-function recordFailedLogin($maxAttempts = 5, $lockoutSeconds = 300, $username = '', $pdo = null) {
+function recordFailedLogin($maxAttempts = 5, $lockoutSeconds = 300, $username = '', $pdo = null)
+{
     if ($pdo === null && isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
         $pdo = $GLOBALS['pdo'];
     }
@@ -422,7 +445,8 @@ function recordFailedLogin($maxAttempts = 5, $lockoutSeconds = 300, $username = 
 /**
  * Reset login attempt counter (setelah login berhasil).
  */
-function resetLoginAttempts($username = '', $pdo = null) {
+function resetLoginAttempts($username = '', $pdo = null)
+{
     if ($pdo === null && isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
         $pdo = $GLOBALS['pdo'];
     }
@@ -450,7 +474,8 @@ function resetLoginAttempts($username = '', $pdo = null) {
  * Atur tampilan error PHP agar tidak membocorkan informasi sensitif (path direktori, variabel, stack trace).
  * Secara default mematikan display_errors dan mencatat ke log internal server.
  */
-function configureErrorDisplay($isDebug = false) {
+function configureErrorDisplay($isDebug = false)
+{
     ini_set('log_errors', '1');
     if ($isDebug === true) {
         ini_set('display_errors', '1');
@@ -466,7 +491,8 @@ function configureErrorDisplay($isDebug = false) {
  * Kirim HTTP security headers standar.
  * Panggil di awal setiap response.
  */
-function sendSecurityHeaders() {
+function sendSecurityHeaders()
+{
     // Sembunyikan versi PHP dari header HTTP response
     if (function_exists('header_remove')) {
         header_remove('X-Powered-By');
@@ -499,7 +525,8 @@ function sendSecurityHeaders() {
  * Kirim HTTP no-cache headers khusus untuk area privat/admin.
  * Mencegah kebocoran data sensitif lewat cache browser saat tombol "Back" ditekan pasca-logout.
  */
-function sendNoCacheHeaders() {
+function sendNoCacheHeaders()
+{
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Cache-Control: post-check=0, pre-check=0', false);
     header('Pragma: no-cache');
@@ -514,7 +541,8 @@ function sendNoCacheHeaders() {
  * Validasi bahwa request adalah POST method.
  * Gunakan untuk operasi yang mengubah data (create/update/delete).
  */
-function requirePost($redirectUrl = 'index.php') {
+function requirePost($redirectUrl = 'index.php')
+{
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         if (function_exists('setFlash')) {
             setFlash('error', 'Metode request tidak valid. Gunakan form yang tersedia.');
@@ -528,7 +556,8 @@ function requirePost($redirectUrl = 'index.php') {
  * Sanitasi dan validasi URL untuk redirect.
  * Cegah Open Redirect attack.
  */
-function safeRedirect($url, $allowedPaths = []) {
+function safeRedirect($url, $allowedPaths = [])
+{
     // Hanya izinkan relative paths atau paths dalam whitelist
     $parsed = parse_url($url);
     if (isset($parsed['host']) || isset($parsed['scheme'])) {
@@ -545,14 +574,15 @@ function safeRedirect($url, $allowedPaths = []) {
 /**
  * Dapatkan base URL yang aman (escape dari header injection).
  */
-function getSecureBaseUrl() {
+function getSecureBaseUrl()
+{
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (!empty($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+        || (!empty($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443);
     $scheme = $isHttps ? 'https' : 'http';
 
     // Sanitasi SERVER_NAME (lebih aman dari HTTP_HOST)
     $host = preg_replace('/[^a-zA-Z0-9.\-:]/', '', $_SERVER['SERVER_NAME'] ?? 'localhost');
-    $port = (int)($_SERVER['SERVER_PORT'] ?? 80);
+    $port = (int) ($_SERVER['SERVER_PORT'] ?? 80);
 
     if (($isHttps && $port !== 443) || (!$isHttps && $port !== 80)) {
         return "{$scheme}://{$host}:{$port}";

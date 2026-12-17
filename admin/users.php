@@ -37,9 +37,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 setFlash('error', 'Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif.');
             } else {
                 try {
-                    $stmt_del = $pdo->prepare("DELETE FROM users WHERE id = ?");
-                    $stmt_del->execute([$id_del]);
-                    setFlash('success', 'Akun petugas berhasil dihapus dari sistem.');
+                    $stmt_target = $pdo->prepare("SELECT role FROM users WHERE id = ? LIMIT 1");
+                    $stmt_target->execute([$id_del]);
+                    $targetUser = $stmt_target->fetch();
+
+                    if (!$targetUser) {
+                        setFlash('error', 'Akun petugas tidak ditemukan.');
+                    } elseif ($targetUser['role'] === 'admin' && (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn() <= 1) {
+                        setFlash('error', 'Tidak dapat menghapus satu-satunya Administrator yang tersisa.');
+                    } else {
+                        $stmt_del = $pdo->prepare("DELETE FROM users WHERE id = ?");
+                        $stmt_del->execute([$id_del]);
+                        setFlash('success', 'Akun petugas berhasil dihapus dan sesi aktifnya dicabut.');
+                    }
                 } catch (PDOException $e) {
                     error_log('Delete user error: ' . $e->getMessage());
                     setFlash('error', 'Gagal menghapus user. Terjadi kesalahan pada database.');
@@ -49,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
-        // B. Reset Password Cepat
+        // B. Reset Password Cepat (sekaligus cabut sesi aktif target via increment session_version)
         if ($action === 'reset_password') {
             $id_reset = (int) ($_POST['id'] ?? 0);
             $new_pass = $_POST['new_password'] ?? '';
@@ -60,9 +70,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 try {
                     $hash = password_hash($new_pass, PASSWORD_DEFAULT);
-                    $stmt_rp = $pdo->prepare("UPDATE users SET password = ? WHERE id = ?");
+                    $stmt_rp = $pdo->prepare("UPDATE users SET password = ?, session_version = session_version + 1 WHERE id = ?");
                     $stmt_rp->execute([$hash, $id_reset]);
-                    setFlash('success', 'Kata sandi petugas berhasil direset!');
+
+                    if ($id_reset === (int) $currentUser['id']) {
+                        session_regenerate_id(true);
+                        $_SESSION['session_version'] = (int) ($_SESSION['session_version'] ?? 1) + 1;
+                    }
+
+                    setFlash('success', 'Kata sandi petugas berhasil direset dan seluruh sesi aktifnya telah dicabut!');
                     header('Location: users.php');
                     exit;
                 } catch (PDOException $e) {
@@ -114,7 +130,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } elseif ($action === 'edit') {
                 $id_up = (int) ($_POST['id'] ?? 0);
-                
+
+                $stmt_target = $pdo->prepare("SELECT id, role, session_version FROM users WHERE id = ? LIMIT 1");
+                $stmt_target->execute([$id_up]);
+                $targetUser = $stmt_target->fetch();
+
+                if (!$targetUser) {
+                    $errors[] = 'Akun petugas tidak ditemukan.';
+                } else {
+                    // Cegah penurunan role satu-satunya Administrator
+                    if ($targetUser['role'] === 'admin' && $role !== 'admin') {
+                        $adminCount = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+                        if ($adminCount <= 1) {
+                            $errors[] = 'Tidak dapat menurunkan role satu-satunya Administrator yang tersisa.';
+                        }
+                    }
+                }
+
                 // Cek username unik untuk user lain
                 $stmt_c = $pdo->prepare("SELECT id FROM users WHERE username = ? AND id != ? LIMIT 1");
                 $stmt_c->execute([$username, $id_up]);
@@ -124,9 +156,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if (empty($errors)) {
                     try {
-                        $stmt_up = $pdo->prepare("UPDATE users SET username = ?, nama_lengkap = ?, jabatan = ?, role = ? WHERE id = ?");
-                        $stmt_up->execute([$username, $nama_lengkap, $jabatan, $role, $id_up]);
-                        setFlash('success', "Data akun '{$nama_lengkap}' berhasil diperbarui!");
+                        $roleChanged = ($targetUser['role'] !== $role);
+                        $versionBump = $roleChanged ? 1 : 0;
+
+                        $stmt_up = $pdo->prepare("UPDATE users SET username = ?, nama_lengkap = ?, jabatan = ?, role = ?, session_version = session_version + ? WHERE id = ?");
+                        $stmt_up->execute([$username, $nama_lengkap, $jabatan, $role, $versionBump, $id_up]);
+
+                        // Jika admin mengubah datanya sendiri, sinkronkan sesi aktif saat ini
+                        if ($id_up === (int) $currentUser['id']) {
+                            updateUserSession([
+                                'username' => $username,
+                                'nama_lengkap' => $nama_lengkap,
+                                'jabatan' => $jabatan,
+                                'role' => $role
+                            ]);
+                            if ($roleChanged) {
+                                $_SESSION['session_version'] = (int) $targetUser['session_version'] + 1;
+                            }
+                        }
+
+                        $msgSuffix = $roleChanged ? ' dan sesi aktifnya diperbarui/dicabut' : '';
+                        setFlash('success', "Data akun '{$nama_lengkap}' berhasil diperbarui{$msgSuffix}!");
                         header('Location: users.php');
                         exit;
                     } catch (PDOException $e) {

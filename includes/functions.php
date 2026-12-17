@@ -182,6 +182,26 @@ function isLoggedIn() {
     return isset($_SESSION['user_id']) && !empty($_SESSION['user_id']);
 }
 
+/**
+ * Pastikan kolom session_version tersedia pada tabel users (kompatibel dengan instalasi lama).
+ */
+function ensureUsersSessionVersionColumn(PDO $pdo) {
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+
+    try {
+        $colStmt = $pdo->query("SHOW COLUMNS FROM `users` LIKE 'session_version'");
+        if ($colStmt && $colStmt->rowCount() === 0) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `session_version` INT UNSIGNED NOT NULL DEFAULT 1 AFTER `role`");
+        }
+    } catch (PDOException $e) {
+        error_log('SIGANA ensureUsersSessionVersionColumn error: ' . $e->getMessage());
+    }
+}
+
 function requireAuth() {
     if (!isLoggedIn()) {
         setFlash('error', 'Silakan login terlebih dahulu untuk mengakses panel admin.');
@@ -196,11 +216,41 @@ function requireAuth() {
         exit;
     }
 
-    // Validasi Session Fingerprint (Anti Session Hijacking)
+    // Validasi Session Fingerprint (sinyal peringatan)
     if (!validateSessionFingerprint()) {
         setFlash('error', 'Terdeteksi perubahan perangkat atau jaringan. Untuk keamanan akun Anda, silakan login kembali.');
         header('Location: login.php');
         exit;
+    }
+
+    // Verifikasi status akun, role, & session_version langsung terhadap database
+    $pdo = $GLOBALS['pdo'] ?? null;
+    if ($pdo instanceof PDO) {
+        ensureUsersSessionVersionColumn($pdo);
+        $stmt = $pdo->prepare("SELECT id, username, nama_lengkap, jabatan, role, session_version FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([(int) $_SESSION['user_id']]);
+        $dbUser = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$dbUser) {
+            destroyAuthSession();
+            initSecureSession();
+            setFlash('error', 'Akun Anda tidak ditemukan atau akses telah dicabut.');
+            header('Location: login.php');
+            exit;
+        }
+
+        $sessionVersion = (int) ($_SESSION['session_version'] ?? 0);
+        $dbVersion = (int) ($dbUser['session_version'] ?? 1);
+        if ($sessionVersion !== $dbVersion) {
+            destroyAuthSession();
+            initSecureSession();
+            setFlash('error', 'Sesi Anda telah dicabut karena ada pembaruan kata sandi atau hak akses. Silakan login kembali.');
+            header('Location: login.php');
+            exit;
+        }
+
+        // Pastikan metadata & role pada sesi selalu sinkron dengan database
+        updateUserSession($dbUser);
     }
 }
 

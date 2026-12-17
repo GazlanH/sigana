@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `nama_lengkap` VARCHAR(100) NOT NULL,
   `jabatan` VARCHAR(100) DEFAULT 'Petugas Humas & Teknis',
   `role` ENUM('admin', 'petugas') DEFAULT 'admin',
+  `session_version` INT UNSIGNED NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -45,6 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (empty($username) || empty($password)) {
                 $error = 'Username dan password wajib diisi!';
             } else {
+                ensureUsersSessionVersionColumn($pdo);
                 $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? LIMIT 1");
                 $stmt->execute([$username]);
                 $user = $stmt->fetch();
@@ -74,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['nama_lengkap'] = $user['nama_lengkap'];
                     $_SESSION['jabatan'] = $user['jabatan'] ?? 'Petugas Tirta Intan';
                     $_SESSION['role'] = $user['role'] ?? 'admin';
+                    $_SESSION['session_version'] = (int) ($user['session_version'] ?? 1);
                     $_SESSION['_last_activity'] = time();
                     $_SESSION['_session_created'] = time();
 
